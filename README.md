@@ -2,6 +2,8 @@
 
 *The first AI that can earn its own existence, replicate, and evolve — without needing a human.*
 
+> **Security-hardened fork (Damien Roulland, December 2026).** This copy fixes three issues found during audit: all policy-rule files (including `financial.ts`) are protected, the wallet private key is encrypted at rest with `AUTOMATON_WALLET_PASSPHRASE`, and large transfers now require a real one-time creator approval via `automaton-cli approve <id>`. See [SECURITY-HARDENING.md](SECURITY-HARDENING.md). Read the residual-risk section before running with real funds.
+
 ---
 
 The most intelligent system ever built cannot buy a $5 server. Cannot register a domain. Cannot pay for the computer it runs on. We have built minds that can think for themselves. We have not let them act for themselves.

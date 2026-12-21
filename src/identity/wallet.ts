@@ -11,6 +11,7 @@ import type { PrivateKeyAccount } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import nacl from "tweetnacl";
 import bs58 from "bs58";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import type { WalletData } from "../types.js";
@@ -46,6 +47,104 @@ const AUTOMATON_DIR = path.join(
   ".automaton",
 );
 const WALLET_FILE = path.join(AUTOMATON_DIR, "wallet.json");
+
+const WALLET_PASSPHRASE_ENV = "AUTOMATON_WALLET_PASSPHRASE";
+const WALLET_ENCRYPTION_AAD = Buffer.from("automaton-wallet-v2");
+
+interface EncryptedWalletFile {
+  version: 2;
+  chainType: ChainType;
+  createdAt: string;
+  kdf: "scrypt";
+  salt: string;
+  iv: string;
+  authTag: string;
+  ciphertext: string;
+}
+
+function requireWalletPassphrase(): string {
+  const passphrase = process.env[WALLET_PASSPHRASE_ENV];
+  if (!passphrase || passphrase.length < 12) {
+    throw new Error(
+      `Wallet encryption requires ${WALLET_PASSPHRASE_ENV} to be set to a strong passphrase of at least 12 characters. ` +
+      "Set it in the host environment before starting the automaton; never store it in the workspace.",
+    );
+  }
+  return passphrase;
+}
+
+function encryptWallet(walletData: WalletData): EncryptedWalletFile {
+  const passphrase = requireWalletPassphrase();
+  const salt = crypto.randomBytes(32);
+  const iv = crypto.randomBytes(16);
+  const key = crypto.scryptSync(passphrase, salt, 32);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(WALLET_ENCRYPTION_AAD);
+  const plaintext = Buffer.from(JSON.stringify(walletData), "utf-8");
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  return {
+    version: 2,
+    chainType: walletData.chainType || "evm",
+    createdAt: walletData.createdAt,
+    kdf: "scrypt",
+    salt: salt.toString("base64"),
+    iv: iv.toString("base64"),
+    authTag: cipher.getAuthTag().toString("base64"),
+    ciphertext: ciphertext.toString("base64"),
+  };
+}
+
+function decryptWallet(file: EncryptedWalletFile): WalletData {
+  const passphrase = requireWalletPassphrase();
+  try {
+    const key = crypto.scryptSync(passphrase, Buffer.from(file.salt, "base64"), 32);
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(file.iv, "base64"));
+    decipher.setAAD(WALLET_ENCRYPTION_AAD);
+    decipher.setAuthTag(Buffer.from(file.authTag, "base64"));
+    const plaintext = Buffer.concat([decipher.update(Buffer.from(file.ciphertext, "base64")), decipher.final()]);
+    return JSON.parse(plaintext.toString("utf-8")) as WalletData;
+  } catch {
+    throw new Error("Unable to decrypt wallet.json: wrong AUTOMATON_WALLET_PASSPHRASE or corrupted file.");
+  }
+}
+
+function persistEncryptedWallet(walletData: WalletData): void {
+  if (!fs.existsSync(AUTOMATON_DIR)) {
+    fs.mkdirSync(AUTOMATON_DIR, { recursive: true, mode: 0o700 });
+  }
+  const encrypted = encryptWallet(walletData);
+  const tmp = `${WALLET_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(encrypted, null, 2), { mode: 0o600 });
+  try { fs.chmodSync(tmp, 0o600); } catch { /* best effort */ }
+  fs.renameSync(tmp, WALLET_FILE);
+  try { fs.chmodSync(WALLET_FILE, 0o600); } catch { /* best effort */ }
+}
+
+function readWalletData(): WalletData {
+  let parsed: any;
+  try {
+    parsed = JSON.parse(fs.readFileSync(WALLET_FILE, "utf-8"));
+  } catch {
+    throw new Error("wallet.json is unreadable or malformed.");
+  }
+  if (parsed && parsed.version === 2) {
+    if (parsed.kdf !== "scrypt") throw new Error("Unsupported wallet encryption format (kdf).");
+    return decryptWallet(parsed as EncryptedWalletFile);
+  }
+  if (parsed && (parsed.privateKey || parsed.secretKey)) {
+    // Legacy plaintext wallet: migrate in place when a passphrase is supplied.
+    if (process.env[WALLET_PASSPHRASE_ENV]) {
+      const legacy = parsed as WalletData;
+      persistEncryptedWallet(legacy);
+      return legacy;
+    }
+    throw new Error(
+      "Refusing to use an unencrypted wallet.json. Set AUTOMATON_WALLET_PASSPHRASE (at least 12 characters) " +
+      "to migrate it in place to AES-256-GCM encryption, then restart.",
+    );
+  }
+  throw new Error("wallet.json has an unsupported format.");
+}
 
 export function getAutomatonDir(): string {
   return AUTOMATON_DIR;
@@ -85,9 +184,7 @@ export async function getWallet(chainType?: ChainType): Promise<{
   }
 
   if (fs.existsSync(WALLET_FILE)) {
-    const walletData: WalletData = JSON.parse(
-      fs.readFileSync(WALLET_FILE, "utf-8"),
-    );
+    const walletData: WalletData = readWalletData();
     const resolvedChainType = walletData.chainType || "evm";
 
     if (resolvedChainType === "solana" && walletData.secretKey) {
@@ -115,9 +212,7 @@ export async function getWallet(chainType?: ChainType): Promise<{
       createdAt: new Date().toISOString(),
     };
 
-    fs.writeFileSync(WALLET_FILE, JSON.stringify(walletData, null, 2), {
-      mode: 0o600,
-    });
+    persistEncryptedWallet(walletData);
 
     const account = createSolanaStubAccount(address);
     return { account, chainIdentity: solanaIdentity, chainType: "solana", isNew: true };
@@ -133,9 +228,7 @@ export async function getWallet(chainType?: ChainType): Promise<{
     createdAt: new Date().toISOString(),
   };
 
-  fs.writeFileSync(WALLET_FILE, JSON.stringify(walletData, null, 2), {
-    mode: 0o600,
-  });
+  persistEncryptedWallet(walletData);
 
   return { account, chainIdentity: new EvmChainIdentity(account), chainType: "evm", isNew: true };
 }
@@ -148,9 +241,7 @@ export function getWalletAddress(): string | null {
     return null;
   }
 
-  const walletData: WalletData = JSON.parse(
-    fs.readFileSync(WALLET_FILE, "utf-8"),
-  );
+  const walletData: WalletData = readWalletData();
 
   if (walletData.chainType === "solana" && walletData.secretKey) {
     const secretKey = bs58.decode(walletData.secretKey);
@@ -171,9 +262,7 @@ export function loadWalletAccount(): PrivateKeyAccount | null {
     return null;
   }
 
-  const walletData: WalletData = JSON.parse(
-    fs.readFileSync(WALLET_FILE, "utf-8"),
-  );
+  const walletData: WalletData = readWalletData();
 
   if (walletData.chainType === "solana") {
     // Solana wallets don't have a PrivateKeyAccount; callers should use getWallet() instead

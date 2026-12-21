@@ -16,6 +16,8 @@ const SENSITIVE_READ_PATTERNS: string[] = [
   "config.json",
   ".env",
   "automaton.json",
+  "transfer-approvals.json",
+  "approval.key",
 ];
 
 /** Glob-like suffix patterns that block reads */

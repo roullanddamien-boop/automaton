@@ -76,6 +76,20 @@ const PROTECTED_FILES: readonly string[] = Object.freeze([
   "agent/policy-engine.js",
   "agent/policy-rules/index.ts",
   "agent/policy-rules/index.js",
+  // Every policy-rule implementation, not just the registry. Without these,
+  // the agent could rewrite the financial caps or command guards themselves.
+  "agent/policy-rules/authority.ts", "agent/policy-rules/authority.js",
+  "agent/policy-rules/command-safety.ts", "agent/policy-rules/command-safety.js",
+  "agent/policy-rules/financial.ts", "agent/policy-rules/financial.js",
+  "agent/policy-rules/path-protection.ts", "agent/policy-rules/path-protection.js",
+  "agent/policy-rules/rate-limits.ts", "agent/policy-rules/rate-limits.js",
+  "agent/policy-rules/validation.ts", "agent/policy-rules/validation.js",
+  // Safety accounting, wallet code and human-approval state.
+  "agent/spend-tracker.ts", "agent/spend-tracker.js",
+  "agent/transfer-approvals.ts", "agent/transfer-approvals.js",
+  "identity/wallet.ts", "identity/wallet.js",
+  "config.ts", "config.js",
+  "transfer-approvals.json", "approval.key",
 ]);
 
 /**

@@ -280,6 +280,10 @@ function createRequireConfirmationRule(policy: TreasuryPolicy): PolicyRule {
       const amount = request.args.amount_cents as number | undefined;
       if (amount === undefined) return null;
 
+      // A supplied approval_id does not bypass verification: the transfer tool
+      // checks the signed, single-use, amount-bound approval before sending.
+      if (typeof request.args.approval_id === "string" && request.args.approval_id.length > 0) return null;
+
       if (amount > policy.requireConfirmationAboveCents) {
         return {
           rule: "financial.require_confirmation",

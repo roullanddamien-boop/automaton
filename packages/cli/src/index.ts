@@ -23,6 +23,11 @@ async function main(): Promise<void> {
     case "send":
       await import("./commands/send.js");
       break;
+    case "approve":
+    case "approvals":
+    case "reject-transfer":
+      await import("./commands/approve.js");
+      break;
     default:
       console.log(`
 Conway Automaton CLI - Creator Tools
@@ -32,6 +37,9 @@ Usage:
   automaton-cli logs [--tail N]     View automaton logs
   automaton-cli fund <amount> [--to 0x...]  Transfer Conway credits
   automaton-cli send <to-address> <message> Send a social message
+  automaton-cli approvals               List pending transfer approvals
+  automaton-cli approve <id>            Approve one large transfer (single use, 15 min)
+  automaton-cli reject-transfer <id>    Reject a pending transfer
 `);
   }
 }

@@ -17,6 +17,10 @@
     "./state/database.js": {
       "types": "./dist/state/database.d.ts",
       "default": "./dist/state/database.js"
+    },
+    "./transfer-approvals.js": {
+      "types": "./dist/agent/transfer-approvals.d.ts",
+      "default": "./dist/agent/transfer-approvals.js"
     }
   },
   "bin": {

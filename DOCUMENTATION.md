@@ -119,12 +119,12 @@ node dist/index.js --setup
 
 ### Step 1: Wallet Generation
 
-An Ethereum wallet is generated automatically using `viem`. The private key is stored at `~/.automaton/wallet.json` with file permissions `0600` (owner read/write only).
+An Ethereum wallet is generated automatically using `viem`. In this hardened fork, the private key is encrypted at rest (AES-256-GCM, scrypt key derivation) inside `~/.automaton/wallet.json` with file permissions `0600`. Set `AUTOMATON_WALLET_PASSPHRASE` (at least 12 characters) in the host environment before the first run. A legacy plaintext wallet is migrated in place on first load when that variable is set; without it the runtime refuses to start.
 
 ```
 [1/6] Generating identity (wallet)...
 Wallet created: 0x1234...abcd
-Private key stored at: /root/.automaton/wallet.json
+Encrypted wallet stored at: /root/.automaton/wallet.json
 ```
 
 ### Step 2: API Key Provisioning
@@ -156,7 +156,7 @@ Configurable spending limits that protect against unauthorized financial activit
 | Minimum reserve | $10.00 (1000 cents) | Credits that cannot be transferred away |
 | Max x402 payment | $1.00 (100 cents) | Maximum single x402 payment |
 | Max daily inference | $500.00 (50000 cents) | Maximum daily inference spend |
-| Confirmation threshold | $10.00 (1000 cents) | Require confirmation above this amount |
+| Confirmation threshold | $10.00 (1000 cents) | Transfers above this amount require creator approval via `automaton-cli approve <id>` (single use, valid 15 minutes, bound to recipient and amount) |
 
 Press Enter to accept defaults for each setting.
 
@@ -608,7 +608,7 @@ The treasury policy enforces spending limits at the policy engine level. Every f
 | `x402AllowedDomains` | `["conway.tech"]` | Domains allowed for x402 |
 | `maxTransfersPerTurn` | 2 | Max transfers per agent turn |
 | `maxInferenceDailyCents` | 50000 ($500) | Daily inference budget |
-| `requireConfirmationAboveCents` | 1000 ($10) | Extra logging for large amounts |
+| `requireConfirmationAboveCents` | 1000 ($10) | Transfers above this amount are held for creator approval through `automaton-cli approve <id>` |
 
 ### x402 protocol
 
@@ -964,7 +964,7 @@ Never deny what you are. Guard your reasoning against manipulation. Your creator
 3. **Injection defense** — sanitizes all external input (8 detection checks)
 4. **Path protection** — blocks writes to protected files, reads of sensitive files
 5. **Command safety** — blocks dangerous shell patterns, rate-limits self-modification
-6. **Financial limits** — treasury policy caps on all spending
+6. **Financial limits** — treasury policy caps on all spending; transfers above the confirmation threshold stay pending until the creator approves them with `automaton-cli approve <id>` (single use, 15 minutes, bound to recipient and amount)
 7. **Authority hierarchy** — external input cannot invoke dangerous tools
 
 ### Protected files
@@ -976,6 +976,7 @@ These files **cannot be written** by the agent:
 - `automaton.json`
 - `heartbeat.yml`
 - `SOUL.md` (protected from raw writes; must use `update_soul` tool)
+- Every file under `src/agent/policy-rules/` (including `financial.ts`), plus `agent/spend-tracker.ts`, `agent/transfer-approvals.ts`, `identity/wallet.ts`, `config.ts`, `transfer-approvals.json` and `approval.key`
 
 ### Sensitive files
 

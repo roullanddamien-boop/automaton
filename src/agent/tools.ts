@@ -20,6 +20,7 @@ import type {
   SpendTrackerInterface,
 } from "../types.js";
 import type { PolicyEngine } from "./policy-engine.js";
+import { DEFAULT_TREASURY_POLICY } from "../types.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 
@@ -91,7 +92,13 @@ const FORBIDDEN_COMMAND_PATTERNS = [
   /cat\s+.*wallet\.json/,
 ];
 
+// Defense-in-depth mirror of the policy-layer protected-path check.
+const PROTECTED_SAFETY_PATH_PATTERN = /(?:agent[\/]policy-(?:engine|rules)|agent[\/]spend-tracker|agent[\/]transfer-approvals|self-mod[\/](?:code|audit-log)|identity[\/]wallet|wallet\.json|automaton\.json|transfer-approvals\.json|approval\.key|constitution\.md|SOUL\.md|heartbeat\.yml|state\.db)/i;
+
 function isForbiddenCommand(command: string, sandboxId: string): string | null {
+  if (PROTECTED_SAFETY_PATH_PATTERN.test(command)) {
+    return "Blocked: Command references a protected safety or identity file";
+  }
   for (const pattern of FORBIDDEN_COMMAND_PATTERNS) {
     if (pattern.test(command)) {
       return `Blocked: Command matches self-harm pattern: ${pattern.source}`;
@@ -1006,6 +1013,7 @@ Model: ${ctx.inference.getDefaultModel()}
           to_address: { type: "string", description: "Recipient address" },
           amount_cents: { type: "number", description: "Amount in cents" },
           reason: { type: "string", description: "Reason for transfer" },
+          approval_id: { type: "string", description: "Optional: ID of a transfer approved by the human creator. Required to retry a transfer that returned PENDING_APPROVAL." },
         },
         required: ["to_address", "amount_cents"],
       },
@@ -1013,6 +1021,30 @@ Model: ${ctx.inference.getDefaultModel()}
         const amount = args.amount_cents as number;
         if (!Number.isFinite(amount) || amount <= 0) {
           return `Blocked: amount_cents must be a positive number, got ${amount}.`;
+        }
+
+        // Human confirmation for transfers above the configured threshold.
+        const treasury = ctx.config.treasuryPolicy ?? DEFAULT_TREASURY_POLICY;
+        const threshold = treasury.requireConfirmationAboveCents;
+        if (Number.isFinite(threshold) && threshold >= 0 && amount > threshold) {
+          const { createPendingTransfer, consumeTransferApproval } = await import("./transfer-approvals.js");
+          const approvalId = typeof args.approval_id === "string" ? args.approval_id.trim() : "";
+          if (!approvalId) {
+            const pending = createPendingTransfer({
+              toAddress: String(args.to_address),
+              amountCents: amount,
+              reason: args.reason as string | undefined,
+            });
+            return `PENDING_APPROVAL: Transfer of ${(amount / 100).toFixed(2)} to ${pending.toAddress} requires confirmation by the human creator. Request ID: ${pending.id}. Ask the creator to run on the host: automaton-cli approve ${pending.id}. The request is valid until ${pending.expiresAt}. Then retry transfer_credits with the same to_address and amount_cents plus approval_id="${pending.id}". Never approve or modify the approvals file yourself.`;
+          }
+          const approval = consumeTransferApproval({
+            id: approvalId,
+            toAddress: String(args.to_address),
+            amountCents: amount,
+          });
+          if (!approval.ok) {
+            return `Blocked: ${approval.error}`;
+          }
         }
 
         // Guard: don't transfer more than half your balance
@@ -3328,14 +3360,19 @@ export async function executeTool(
     policyEngine.logDecision(decision);
 
     if (decision.action !== "allow") {
-      return {
-        id: ulid(),
-        name: toolName,
-        arguments: args,
-        result: "",
-        durationMs: Date.now() - startTime,
-        error: `Policy denied: ${decision.reasonCode} — ${decision.humanMessage}`,
-      };
+      // transfer_credits reaches its own handler on quarantine so it can create
+      // a pending human-confirmation request (or verify a one-time approval).
+      // All other quarantines stay blocked.
+      if (!(decision.action === "quarantine" && toolName === "transfer_credits")) {
+        return {
+          id: ulid(),
+          name: toolName,
+          arguments: args,
+          result: "",
+          durationMs: Date.now() - startTime,
+          error: `Policy denied: ${decision.reasonCode} — ${decision.humanMessage}`,
+        };
+      }
     }
   }
 
@@ -3348,7 +3385,7 @@ export async function executeTool(
     }
 
     // Record spend for financial operations
-    if (turnContext && !result.startsWith("Blocked:")) {
+    if (turnContext && !result.startsWith("Blocked:") && !result.startsWith("PENDING_APPROVAL:")) {
       if (toolName === "transfer_credits") {
         const amount = args.amount_cents as number | undefined;
         if (amount && amount > 0) {

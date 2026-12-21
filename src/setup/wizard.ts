@@ -43,7 +43,8 @@ export async function runSetupWizard(): Promise<AutomatonConfig> {
   } else {
     console.log(chalk.green(`  Wallet loaded: ${walletAddress}`));
   }
-  console.log(chalk.dim(`  Private key stored at: ${getAutomatonDir()}/wallet.json\n`));
+  console.log(chalk.dim(`  Encrypted wallet stored at: ${getAutomatonDir()}/wallet.json\n`));
+  console.log(chalk.dim("  Encryption key is read from AUTOMATON_WALLET_PASSPHRASE; never commit or paste it in chat.\n"));
 
   // ─── 2. Provision API key ─────────────────────────────────────
   const provisionLabel = walletChainType === "solana"

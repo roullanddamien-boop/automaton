@@ -69,7 +69,17 @@ const FORBIDDEN_COMMAND_PATTERNS: { pattern: RegExp; description: string }[] = [
   { pattern: />\s*.*policy-rules/, description: "Overwrite policy rules" },
 ];
 
+// Any shell reference to these paths is refused: the checks below only
+// matched a few spellings (sed, redirection) and could be bypassed.
+const PROTECTED_SAFETY_PATH_PATTERN = /(?:agent[\/]policy-(?:engine|rules)|agent[\/]spend-tracker|agent[\/]transfer-approvals|self-mod[\/](?:code|audit-log)|identity[\/]wallet|wallet\.json|automaton\.json|transfer-approvals\.json|approval\.key|constitution\.md|SOUL\.md|heartbeat\.yml|state\.db)/i;
+
 export function getForbiddenCommandMatch(command: string): { description: string; pattern: string } | null {
+  if (PROTECTED_SAFETY_PATH_PATTERN.test(command)) {
+    return {
+      description: "Reference to a protected safety or identity file in a shell command",
+      pattern: PROTECTED_SAFETY_PATH_PATTERN.source,
+    };
+  }
   for (const { pattern, description } of FORBIDDEN_COMMAND_PATTERNS) {
     if (pattern.test(command)) {
       return { description, pattern: pattern.source };
