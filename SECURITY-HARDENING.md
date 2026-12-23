@@ -60,3 +60,8 @@ automaton-cli approve <id>
 - `npm install` et la suite de tests n'ont pas pu être exécutés dans l'environnement de préparation (pas de réseau pour les dépendances) ; seuls des contrôles de syntaxe ont été faits. Lancez `npm test` sur la VM avant tout usage.
 - Aucun essai réel avec de l'argent, aucun déploiement, aucune facture d'hébergement.
 - Le dépôt amont n'a pas été modifié et aucune pull request n'a été envoyée.
+
+
+## Mise en route sur une VM jetable
+
+Voir [MISE-EN-ROUTE-VM.md](MISE-EN-ROUTE-VM.md) : `bash scripts/vm-bootstrap.sh` installe Node.js 22 et pnpm 10.28.1, clone le fork, puis lance `pnpm run typecheck`, `pnpm run build` et `pnpm test` (journal dans `~/automaton-test.log`).
